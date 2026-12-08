@@ -4,7 +4,7 @@ Tags: woocommerce, iyzico, refund, rest-api, payment
 Requires at least: 5.0
 Tested up to: 6.9
 Requires PHP: 7.2
-Stable tag: 1.8.10
+Stable tag: 1.8.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 WC requires at least: 5.0
@@ -75,6 +75,20 @@ iyzico is a third-party service. Its use is subject to iyzico's terms and privac
 * Privacy policy: https://www.iyzico.com/en/privacy-policy
 
 == Changelog ==
+
+= 1.8.11 =
+* Composite Products: composite products (e.g. pre-built PC systems) were reported at their base price, often `0.00`, and ordered as a single 0 TL line without their components. `price` and the tax fields now describe the default configuration (base price + each component's default option), and `inStock` is `false` when a default component is out of stock. Detail responses list each component and its options in `components`, with the price difference of every option.
+* Composite Products: `POST /orders` adds a composite with its component lines through Composite Products, like the storefront cart, so the components' stock is reduced and each part is taxed at its own rate. A line may carry `configuration` ({componentId: productId}) to pick non-default options; without it the default configuration is ordered, at the price the product endpoint reports, which is the price the storefront cart charges for the composite (component lines are repriced to it, since a component inside a composite can cost less than the same product sold alone). A composite that cannot be added fails with `400` / `2004` instead of creating an order at the base price; one whose lines still do not add up to that price fails with `500` / `1000` and creates no order.
+* Refunds and cancellations of the same order now share one database lock (`kolai_payment_lock_{orderId}`), so they can no longer run at the same time. The object-cache refund lock with a 60 second expiry was removed.
+* A partially successful refund's local WooCommerce record is now created by Action Scheduler (WP-Cron when unavailable) with up to five retries, instead of on PHP shutdown.
+* Replay protection: the salt of order-creating and order-status requests is now stored permanently in a new `{prefix}kolai_auth_nonces` table, so a captured write request cannot be replayed after ten minutes.
+* Order creation fails if the discount changes the total by more than one cent from `discountAmount`.
+* Shipping: a zero or negative `quantity` is rejected instead of being treated as 1, and a `variationId` must belong to its `productId`.
+* `GET /products?ids=` reports `requestedIds` and `idsTruncated` in `pagination` when more than 200 ids are sent.
+* Logs: a "Hepsini İndir (JSON)" button downloads every log row matching the current filters. Search uses a full-text index; auto-refresh no longer overlaps requests; the log table scrolls in a keyboard-focusable region.
+* Settings: saved Kolai and iyzico secret keys can be cleared with an explicit checkbox.
+* Every response envelope now includes `kolaiVersion`, the installed plugin version, next to `woocommerceVersion`.
+* Admin classes load only in wp-admin. PHP 8.5 deprecation fixes in the bundled iyzipay SDK.
 
 = 1.8.10 =
 * Security: resource ids (`orderId`, product and review `id`) are now read only from the URL path. The query string is not covered by the request signature, so a parameter such as `?orderId=456` appended to a request signed for `/orders/123` could previously redirect it to another order.
@@ -156,6 +170,9 @@ Security & reliability hardening pass (post-review remediation).
 * Previous stable release.
 
 == Upgrade Notice ==
+
+= 1.8.11 =
+Composite products are now priced and ordered with their components. Adds the kolai_auth_nonces table and a full-text index on the logs table (created automatically on update).
 
 = 1.8.10 =
 Security fixes: resource ids are read only from the signed URL path, and order status updates are limited to Kolai orders and serialized per order. iyzico calls now time out after 30 seconds.
