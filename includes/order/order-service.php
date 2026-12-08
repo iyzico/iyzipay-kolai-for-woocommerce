@@ -127,7 +127,7 @@ class Kolai_Order_Service {
             $this->apply_billing_invoice_meta($order, $billing);
 
             foreach ($items as $item) {
-                $this->add_order_line($order, $item['product'], $item['quantity']);
+                $this->add_order_line($order, $item);
             }
 
             // Pass the real quantities (and variation ids) so the shipping rate is
@@ -188,12 +188,25 @@ class Kolai_Order_Service {
      * through Product Bundles' own API so the children are added with their
      * default configuration and bundle pricing, exactly like the cart does.
      *
-     * @param WC_Order   $order
-     * @param WC_Product $product
-     * @param int        $quantity
+     * Composite Products products are routed through Composite Products' own
+     * order API for the same reason: add_product() would write only the
+     * container at its base price (0 TL when every component is priced
+     * individually) and no component lines, so the components' stock would
+     * never be reduced. See add_composite_line().
+     *
+     * @param WC_Order $order
+     * @param array    $item Validated item from validate_products().
      * @return void
      */
-    private function add_order_line($order, $product, $quantity) {
+    private function add_order_line($order, $item) {
+        $product  = $item['product'];
+        $quantity = $item['quantity'];
+
+        if (!empty($item['composite_lines'])) {
+            $this->add_composite_line($order, $product, $quantity, $item['composite_lines']);
+            return;
+        }
+
         if (!$product->is_type('bundle')) {
             $order->add_product($product, $quantity);
             return;
@@ -230,6 +243,153 @@ class Kolai_Order_Service {
             'quantity'           => $quantity,
             'container_item_id'  => (int) $result,
         ));
+    }
+
+    /**
+     * Add a Composite Products product with its component lines.
+     *
+     * The configuration is the one validate_products() resolved: the default
+     * components, or the caller's `configuration` overrides. The product feed
+     * prices the default configuration the same way, so a request without
+     * `configuration` produces the total the feed advertised.
+     *
+     * Unlike bundles there is no container-only fallback: that line would carry
+     * the base price (often 0) and leave the components out, which is exactly
+     * the wrong order this method exists to prevent. The request fails instead.
+     *
+     * @param WC_Order   $order
+     * @param WC_Product $product  Composite product.
+     * @param int        $quantity
+     * @param array      $lines    From Kolai_Composite::resolve_configuration().
+     * @return void
+     */
+    private function add_composite_line($order, $product, $quantity, $lines) {
+        $handler = $this->get_composite_order_handler();
+        if (!$handler) {
+            Kolai_Logger::error('order', 'Composite Products order API not available; composite rejected', array(
+                'order_id'   => $order->get_id(),
+                'product_id' => $product->get_id(),
+            ));
+            throw new Kolai_Invalid_Product_List_Exception('Composite product could not be added: Composite Products order API not available');
+        }
+
+        $configuration = Kolai_Composite::to_cp_configuration($lines);
+        $items_before  = array_keys($order->get_items('line_item'));
+
+        // Price the configuration before Composite Products touches it: after
+        // add_composite_to_order() the component option prices read back as the
+        // plain product prices (seen on a live site), not the composite prices
+        // the product endpoint advertises and the storefront cart charges.
+        $units    = Kolai_Composite::unit_prices_excl($product, $lines);
+        $expected = round(Kolai_Composite::price_fields($product, $lines)['price_excl'] * $quantity, 2);
+        $result = $handler->add_composite_to_order($product, $order, $quantity, array(
+            'configuration' => $configuration,
+            'silent'        => true,
+        ));
+
+        if (is_wp_error($result) || !$result) {
+            $message = is_wp_error($result) ? $result->get_error_message() : 'unknown error';
+            Kolai_Logger::error('order', 'Failed to add composite to order', array(
+                'order_id'      => $order->get_id(),
+                'product_id'    => $product->get_id(),
+                'quantity'      => $quantity,
+                'configuration' => $configuration,
+                'error'         => $message,
+            ));
+            throw new Kolai_Invalid_Product_List_Exception('Composite product could not be added: ' . wp_strip_all_tags($message));
+        }
+
+        // Composite Products prices the added lines from each product's price as
+        // read in this REST request, which can differ from what the storefront
+        // cart charges for the same composite (seen on a live site: four options
+        // 12,954.05 TL above the cart). Reprice every added line to the price the
+        // product endpoint advertised, which is the storefront's. calculate_totals()
+        // in create_order() then recomputes the line taxes from these totals.
+        foreach ($order->get_items('line_item') as $item_id => $item) {
+            if (in_array($item_id, $items_before, true)) {
+                continue;
+            }
+            $item_product_id = (int) $item->get_product_id();
+            if ($item_product_id === (int) $product->get_id()) {
+                $unit = $units['container'];
+            } elseif (array_key_exists($item_product_id, $units['options'])) {
+                $unit = $units['options'][$item_product_id];
+            } else {
+                continue; // Unknown line: left as is, the check below catches it.
+            }
+            $line_total = round($unit * $item->get_quantity(), wc_get_price_decimals());
+            $item->set_subtotal($line_total);
+            $item->set_total($line_total);
+            $item->save();
+        }
+
+        // Safety net: the lines must now cost what the product endpoint
+        // advertised for this configuration. If they do not, fail the request so
+        // the order shell is deleted, rather than charging a different total.
+        $added    = 0.0;
+        $details  = array();
+        foreach ($order->get_items('line_item') as $item_id => $item) {
+            if (in_array($item_id, $items_before, true)) {
+                continue;
+            }
+            $added    += (float) $item->get_total();
+            $details[] = array(
+                'product_id' => $item->get_product_id(),
+                'name'       => $item->get_name(),
+                'quantity'   => $item->get_quantity(),
+                'total'      => (float) $item->get_total(),
+            );
+        }
+        $added     = round($added, 2);
+        $tolerance = 0.01 * max(1, count($details));
+        if (abs($added - $expected) > $tolerance) {
+            Kolai_Logger::error('order', 'Composite order lines do not match the product price; composite rejected', array(
+                'order_id'       => $order->get_id(),
+                'product_id'     => $product->get_id(),
+                'quantity'       => $quantity,
+                'expected_excl'  => $expected,
+                'added_excl'     => $added,
+                'configuration'  => $configuration,
+                'lines'          => $details,
+            ));
+            throw new Kolai_Internal_Error_Exception('Composite order total does not match the product price');
+        }
+
+        Kolai_Logger::info('order', 'Composite added to order with component lines', array(
+            'order_id'          => $order->get_id(),
+            'product_id'        => $product->get_id(),
+            'quantity'          => $quantity,
+            'configuration'     => $configuration,
+            'container_item_id' => (int) $result,
+            'unit_prices_excl'  => $units,
+            'expected_excl'     => $expected,
+            'added_excl'        => $added,
+        ));
+    }
+
+    /**
+     * Resolve Composite Products' order handler (WC_CP_Order).
+     *
+     * Same lookup as get_bundle_order_handler(): WC_CP()->order may sit behind
+     * a magic getter, so read it directly and fall back to the singleton.
+     *
+     * @return object|null Handler with add_composite_to_order(), or null.
+     */
+    private function get_composite_order_handler() {
+        $handler = null;
+
+        if (function_exists('WC_CP')) {
+            $cp = WC_CP();
+            if (is_object($cp) && (property_exists($cp, 'order') || method_exists($cp, '__get'))) {
+                $handler = $cp->order;
+            }
+        }
+
+        if (!is_object($handler) && class_exists('WC_CP_Order') && is_callable(array('WC_CP_Order', 'instance'))) {
+            $handler = WC_CP_Order::instance();
+        }
+
+        return (is_object($handler) && is_callable(array($handler, 'add_composite_to_order'))) ? $handler : null;
     }
 
     /**
@@ -391,6 +551,19 @@ class Kolai_Order_Service {
      * @return array
      */
     private function apply_status_update($order, $new_status, $payload) {
+        $payment_id    = (is_array($payload) && isset($payload['paymentId'])) ? trim((string) $payload['paymentId']) : '';
+        $paid_statuses = function_exists('wc_get_is_paid_statuses')
+            ? wc_get_is_paid_statuses()
+            : array('processing', 'completed');
+
+        // paymentId stays optional on a paid status, as in 1.8.10: when neither
+        // the request nor the order carries one, payment_complete() still runs
+        // (date paid, stock reduction), just without a transaction id.
+        if ($payment_id === '') {
+            $payment_id = trim((string) $order->get_meta(Kolai_Meta_Keys::get('payment_id')));
+        }
+        $is_paid_status = in_array($new_status, $paid_statuses, true);
+
         // Persist iyzico payment fields first so payment_complete() and any
         // downstream integrations observe them on the order.
         $this->apply_payment_meta($order, $payload);
@@ -399,12 +572,7 @@ class Kolai_Order_Service {
         // discount) before payment_complete() so emails/totals reflect it.
         $this->apply_installment_adjustment($order, $payload);
 
-        $payment_id    = isset($payload['paymentId']) ? trim((string) $payload['paymentId']) : '';
-        $paid_statuses = function_exists('wc_get_is_paid_statuses')
-            ? wc_get_is_paid_statuses()
-            : array('processing', 'completed');
-
-        if ($payment_id !== '' && in_array($new_status, $paid_statuses, true)) {
+        if ($is_paid_status) {
             // A successful payment must go through WooCommerce's payment-completion
             // lifecycle, not a bare set_status(): payment_complete() records the
             // transaction id and date_paid, reduces stock exactly once, and fires
@@ -606,9 +774,23 @@ class Kolai_Order_Service {
 
             $this->assert_stock($product, $quantity);
 
+            // Composite: resolve the configuration now so an invalid selection or
+            // an out-of-stock component fails before the order shell exists.
+            $composite_lines = null;
+            $selection = isset($item['configuration']) ? $item['configuration'] : null;
+            if (Kolai_Composite::is_composite($product)) {
+                $composite_lines = Kolai_Composite::resolve_configuration($product, is_array($selection) ? $selection : array());
+                if (!Kolai_Composite::is_in_stock($product, $composite_lines, $quantity)) {
+                    throw new Kolai_Insufficient_Stock_Exception('A component of the composite product is out of stock');
+                }
+            } elseif (!empty($selection)) {
+                throw new Kolai_Invalid_Product_List_Exception('configuration is only supported for composite products');
+            }
+
             $items[] = array(
                 'product' => $product,
                 'quantity' => $quantity,
+                'composite_lines' => $composite_lines,
             );
         }
 
@@ -714,6 +896,9 @@ class Kolai_Order_Service {
                 'discount'     => round($discount, 2),
                 'drift'        => $drift,
             ));
+            // Fail rather than ship an order whose total disagrees with the
+            // discount the caller charged.
+            throw new Kolai_Internal_Error_Exception('Discount total validation failed');
         }
     }
 

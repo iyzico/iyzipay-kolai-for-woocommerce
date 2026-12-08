@@ -50,9 +50,9 @@ Sonuc hex olarak kodlanir (kucuk harf).
 
 ## Tekrar Saldirisi (Replay) Korumasi
 
-- **Tek kullanimlik salt**: Sunucu, dogrulanan her istegin `salt` degerini kisa bir sure (varsayilan 600 sn) hatirlar. Ayni imzali istek aynen tekrar gonderilirse (ayni salt) `Replayed request rejected` hatasi ile reddedilir. Bu koruma **istemci tarafinda degisiklik gerektirmez** — her istek zaten benzersiz bir salt uretir.
+- **Tek kullanimlik salt**: Siparis olusturan veya siparis durumunu degistiren isteklerin `salt` degeri atomik ve kalici olarak (`{prefix}kolai_auth_nonces` tablosu) saklanir. Ayni imzali yazma istegi daha sonra, sure siniri olmadan, tekrar gonderilirse `Replayed request rejected` hatasi ile reddedilir. Okuma isteklerinin salt degeri 600 saniye tutulur. Bu koruma **istemci tarafinda degisiklik gerektirmez** — her istek zaten benzersiz bir salt uretir.
 - **Zaman damgasi (timestamp)**: Istemci imzali bir `timestamp` gonderdiginde, sunucu istegi izin verilen pencerenin (varsayilan ±300 sn) disindaysa `Request timestamp outside allowed window` ile reddeder. Bu, salt hatirlama suresinin otesindeki tekrarlari da engeller.
-- **Gecis**: `timestamp` gondermeyen istemciler calismaya devam eder ancak sunucu bir deprecation uyarisi loglar. Java imzalayicisi guncellenip her istege `timestamp` ekledikten sonra tam koruma devreye girer.
+- **Gecis**: `timestamp` gondermeyen istemciler calismaya devam eder; yazma istekleri kalici salt kaydi ile korunur. Yeni istemcilerin yine de her istege `timestamp` eklemesi tavsiye edilir.
 - **Gizli anahtar zorunlulugu**: `kolai_api_key` veya `kolai_secret_key` bos ise tum istekler `Server credentials not configured` ile reddedilir (fail-closed).
 
 ## Scope Eslemesi
@@ -82,6 +82,7 @@ Kimlik dogrulama basarisiz oldugunda, API standart Kolai yanit zarfi ile HTTP 40
   "systemTime": "2026-03-25T12:00:00+00:00",
   "errorCode": "1005",
   "errorMessage": "Unauthorized",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "9.x.x",
   "wordpressVersion": "6.x",
   "phpVersion": "8.x.x",

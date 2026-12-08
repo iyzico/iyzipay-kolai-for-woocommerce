@@ -31,6 +31,7 @@ Tüm ürün/varyasyon yanıtlarında fiyatlar **vergi dahil** döner ve vergi k�
 > - `taxPrice` her zaman müşterinin ödediği **efektif** fiyatın (indirim varsa indirimli) vergisidir; `price` ve `salePrice` için ayrı vergi tutarı dönmez.
 > - Net (vergi hariç) değer gerekirse `salePrice - taxPrice` (veya indirim yokken `price - taxPrice`) ile hesaplanabilir.
 > - [Product Bundles for WooCommerce](https://woocommerce.com/products/product-bundles/) ürünlerinde (`productType: "bundle"`) fiyat, paketin yalnızca taban fiyatı değil, **varsayılan paket içeriğiyle birlikte** toplam fiyatıdır (ayrı fiyatlandırılan paket ürünleri, örn. 0,05 TL'lik hediye, dahil). Bu, `POST /orders` ile oluşan sipariş satırlarının toplamıyla aynıdır. Vergi tutarı her paket ürününün kendi vergi sınıfına göre hesaplanır.
+> - [Composite Products](https://woocommerce.com/products/composite-products/) ürünlerinde (`productType: "composite"`, örn. hazır PC sistemleri) fiyat, ürünün taban fiyatı değil, **varsayılan bileşenleriyle birlikte** toplam fiyatıdır (taban fiyat + her bileşenin varsayılan seçeneği, bileşen indirimi uygulanmış). Bu, `POST /orders` ile `configuration` gönderilmeden oluşan siparişin toplamıyla aynıdır. Vergi her bileşenin kendi vergi sınıfına göre hesaplanır. `inStock`, varsayılan bileşenlerden biri stokta yoksa da `false` olur. Varsayılan yapılandırma çözülemezse (zorunlu bir bileşenin varsayılanı yoksa ya da Composite Products API'si bulunamazsa) ürün `inStock: false` ve `price: "0.00"` ile döner; sipariş edilemez.
 
 ---
 
@@ -71,6 +72,8 @@ Pagination bilgisi response **body** envelope'ı içinde, `data` dizisinin yanı
 | `pagination.totalPages` | Toplam sayfa sayısı |
 | `pagination.page` | Mevcut sayfa |
 | `pagination.perPage` | Mevcut sayfa boyutu |
+| `pagination.requestedIds` | `ids` parametresinde gönderilen ID sayısı (`ids` yoksa `0`) |
+| `pagination.idsTruncated` | `ids` 200'den fazla ID içeriyorsa `true`; yalnızca ilk 200 ID işlenmiştir |
 
 ### Liste Ürün Şeması (Lite)
 
@@ -110,6 +113,7 @@ GET /wp-json/kolai/v1/products?modified_after=2026-05-05T00:00:00Z
   "systemTime": "2026-05-06T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.7.0",
   "wordpressVersion": "6.9.4",
   "phpVersion": "8.2.4",
@@ -187,6 +191,7 @@ GET /wp-json/kolai/v1/products/12
   "systemTime": "2026-05-06T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.7.0",
   "wordpressVersion": "6.9.4",
   "phpVersion": "8.2.4",
@@ -287,6 +292,46 @@ Bu ürünler, `POST /orders` ile bu paket sipariş edildiğinde siparişe otomat
 | `pricedIndividually` | bool | `false` ise ürünün fiyatı paketin taban fiyatına dahildir |
 | `inStock` | bool | Stok durumu |
 
+### Composite ürünler (`components`)
+
+[Composite Products](https://woocommerce.com/products/composite-products/) ürünlerinde (`productType: "composite"`) detay yanıtı (`/products/{id}` ve `/products-with-variants/{id}`) bileşenleri ve her bileşenin seçeneklerini `components` alanında döner. Liste endpoint'inde (`/products`) bu alan yoktur.
+
+`price` varsayılan yapılandırmanın fiyatıdır. Bir seçeneğin `priceDelta` değeri, o seçenek varsayılanın yerine seçildiğinde (`POST /orders` → `configuration`) toplam fiyata eklenen (negatifse düşülen) tutardır; bileşen adediyle çarpılmış ve vergi dahildir. Seçilen yapılandırmanın fiyatı: `price + Σ priceDelta`.
+
+```json
+"productType": "composite",
+"price": "48999.00",
+"components": [
+  {
+    "id": "1567689123",
+    "title": "RAM",
+    "optional": false,
+    "quantity": 1,
+    "pricedIndividually": true,
+    "defaultOptionId": "121801",
+    "options": [
+      { "id": "121801", "title": "16GB DDR5 6000MHz", "price": "2499.00", "priceDelta": "0.00", "inStock": true, "isDefault": true },
+      { "id": "121802", "title": "32GB DDR5 6000MHz", "price": "4499.00", "priceDelta": "2000.00", "inStock": true, "isDefault": false }
+    ]
+  }
+]
+```
+
+| Alan | Tip | Açıklama |
+|---|---|---|
+| `id` | string | Bileşen ID'si; siparişte `configuration` anahtarı olarak kullanılır |
+| `title` | string | Bileşen adı |
+| `optional` | bool | `true` ise bileşen boş bırakılabilir |
+| `quantity` | int | Bir sistem içindeki adet |
+| `pricedIndividually` | bool | `false` ise bileşenin fiyatı taban fiyata dahildir; seçeneklerin `price`/`priceDelta` değeri `"0.00"` olur |
+| `defaultOptionId` | string\|null | Varsayılan seçenek; opsiyonel ve varsayılanı olmayan bileşende `null` |
+| `options[].price` | string | Sistem içindeki **birim** fiyat, vergi dahil, bileşen indirimi uygulanmış |
+| `options[].priceDelta` | string | Varsayılana göre fark (adetle çarpılmış, vergi dahil) |
+| `options[].inStock` | bool | Bileşen adedi kadar stok var mı |
+| `optionsTruncated` | bool | Yalnızca seçenek sayısı 100'ü aştığında döner; ilk 100 seçenek (ve varsayılan) listelenir |
+
+Varyasyonlu (variable) ürünler seçenek olarak listelenmez; API üzerinden varyasyon seçimi taşınamaz.
+
 ### Response (error example)
 
 ```json
@@ -295,6 +340,7 @@ Bu ürünler, `POST /orders` ile bu paket sipariş edildiğinde siparişe otomat
   "systemTime": "2026-05-06T10:15:30+00:00",
   "errorCode": "2001",
   "errorMessage": "Product not found",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.7.0",
   "wordpressVersion": "6.9.4",
   "phpVersion": "8.2.4",

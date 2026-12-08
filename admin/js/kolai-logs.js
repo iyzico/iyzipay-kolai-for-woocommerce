@@ -10,7 +10,9 @@
         page: 1,
         perPage: 100,
         total: 0,
-        autoTimer: null
+        autoTimer: null,
+        autoEnabled: false,
+        request: null
     };
 
     var $tbody     = $('#kolai-logs-tbody');
@@ -19,6 +21,7 @@
     var $search    = $('#kolai-logs-filter-search');
     var $refresh   = $('#kolai-logs-refresh');
     var $clearBtn  = $('#kolai-logs-clear');
+    var $exportBtn = $('#kolai-logs-export');
     var $autoBtn   = $('#kolai-logs-auto');
     var $prev      = $('#kolai-logs-prev');
     var $next      = $('#kolai-logs-next');
@@ -117,6 +120,15 @@
     }
 
     function fetchLogs() {
+        if (state.request) {
+            return state.request;
+        }
+
+        if (state.autoTimer) {
+            window.clearTimeout(state.autoTimer);
+            state.autoTimer = null;
+        }
+
         setBusy(true, KolaiLogs.i18n.loading);
         $tbody.html(
             '<tr><td colspan="7" class="kolai-logs-loading">' +
@@ -124,7 +136,7 @@
             '</td></tr>'
         );
 
-        $.post(KolaiLogs.ajaxUrl, {
+        state.request = $.post(KolaiLogs.ajaxUrl, {
             action:     'kolai_logs_fetch',
             nonce:      KolaiLogs.nonce,
             level:      $level.val(),
@@ -146,7 +158,14 @@
         }).fail(function () {
             $tbody.html('<tr><td colspan="7" class="kolai-logs-error">' + escapeHtml(KolaiLogs.i18n.fetchError) + '</td></tr>');
             setBusy(false, KolaiLogs.i18n.fetchError);
+        }).always(function () {
+            state.request = null;
+            if (state.autoEnabled) {
+                state.autoTimer = window.setTimeout(fetchLogs, 5000);
+            }
         });
+
+        return state.request;
     }
 
     function clearLogs() {
@@ -174,14 +193,15 @@
     }
 
     function toggleAutoRefresh() {
-        var on = $autoBtn.attr('data-on') === '1';
-        if (on) {
-            window.clearInterval(state.autoTimer);
+        if (state.autoEnabled) {
+            window.clearTimeout(state.autoTimer);
             state.autoTimer = null;
+            state.autoEnabled = false;
             $autoBtn.attr('data-on', '0').attr('aria-pressed', 'false').text(KolaiLogs.i18n.autoOff);
         } else {
-            state.autoTimer = window.setInterval(fetchLogs, 5000);
+            state.autoEnabled = true;
             $autoBtn.attr('data-on', '1').attr('aria-pressed', 'true').text(KolaiLogs.i18n.autoOn);
+            fetchLogs();
         }
     }
 
@@ -211,6 +231,19 @@
     });
 
     $clearBtn.on('click', clearLogs);
+
+    // Download every row matching the current filters (not just this page).
+    // The link already carries the action and nonce; add the filters.
+    $exportBtn.on('click', function (event) {
+        event.preventDefault();
+        var filters = {
+            level: $level.val() || '',
+            context: $context.val() || '',
+            search: $.trim($search.val() || '')
+        };
+        var href = $exportBtn.attr('href');
+        window.location.href = href + (href.indexOf('?') === -1 ? '?' : '&') + $.param(filters);
+    });
     $autoBtn.on('click', toggleAutoRefresh);
 
     $prev.on('click', function () {

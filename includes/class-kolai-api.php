@@ -63,6 +63,7 @@ class Kolai_API {
         require_once KOLAI_INCLUDES_DIR . 'class-kolai-route-base.php';
         require_once KOLAI_INCLUDES_DIR . 'class-kolai-address.php';
         require_once KOLAI_INCLUDES_DIR . 'product/product-mapper.php';
+        require_once KOLAI_INCLUDES_DIR . 'product/class-kolai-composite.php';
         require_once KOLAI_INCLUDES_DIR . 'product/product-service.php';
         require_once KOLAI_INCLUDES_DIR . 'product/product-routes.php';
         require_once KOLAI_INCLUDES_DIR . 'shipping/shipping-service.php';

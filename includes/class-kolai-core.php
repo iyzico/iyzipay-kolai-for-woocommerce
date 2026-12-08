@@ -52,7 +52,11 @@ class Kolai_Core {
         
         $this->load_dependencies();
         $this->set_locale();
-        $this->define_admin_hooks();
+        // Admin screens only: REST, payment, cron and migrations stay available
+        // on every request (see load_dependencies()).
+        if (is_admin()) {
+            $this->define_admin_hooks();
+        }
     }
     
     /**
@@ -108,8 +112,10 @@ class Kolai_Core {
         require_once KOLAI_INCLUDES_DIR . 'class-kolai-api.php';
         require_once KOLAI_INCLUDES_DIR . 'payment/class-kolai-iyzico-client.php';
         require_once KOLAI_INCLUDES_DIR . 'payment/class-kolai-refund-service.php';
-        require_once KOLAI_ADMIN_DIR . 'class-kolai-admin.php';
-        require_once KOLAI_ADMIN_DIR . 'class-kolai-settings.php';
+        if (is_admin()) {
+            require_once KOLAI_ADMIN_DIR . 'class-kolai-admin.php';
+            require_once KOLAI_ADMIN_DIR . 'class-kolai-settings.php';
+        }
 
         $this->loader = new Kolai_Loader();
 
@@ -139,6 +145,7 @@ class Kolai_Core {
     private function define_payment_hooks() {
         add_filter('woocommerce_payment_gateways', array($this, 'register_iyzico_gateway'));
         add_action('woocommerce_order_status_cancelled', array($this, 'handle_order_cancelled'), 10, 2);
+        add_action(Kolai_Refund_Service::RECONCILE_HOOK, array($this, 'handle_refund_reconciliation'), 10, 5);
     }
 
     /**
@@ -167,6 +174,22 @@ class Kolai_Core {
     }
 
     /**
+     * Reconcile a partial remote refund with a local WooCommerce refund record
+     * (scheduled by Kolai_Refund_Service, retried with backoff).
+     *
+     * @param int    $order_id
+     * @param float  $amount
+     * @param string $operation_id
+     * @param string $reason
+     * @param int    $attempt
+     * @return void
+     */
+    public function handle_refund_reconciliation($order_id, $amount, $operation_id, $reason = '', $attempt = 1) {
+        $service = new Kolai_Refund_Service();
+        $service->reconcile_partial_refund($order_id, $amount, $operation_id, $reason, $attempt);
+    }
+
+    /**
      * Compare stored DB version against KOLAI_VERSION and run migrations.
      */
     private function maybe_run_migrations() {
@@ -178,6 +201,10 @@ class Kolai_Core {
         // Schema setup (idempotent) for the logs table.
         if (class_exists('Kolai_Logger')) {
             Kolai_Logger::create_table();
+        }
+        // Durable replay protection for state-changing requests.
+        if (class_exists('Kolai_Auth')) {
+            Kolai_Auth::create_nonce_table();
         }
 
         // Make sure the daily cleanup cron is scheduled even after manual

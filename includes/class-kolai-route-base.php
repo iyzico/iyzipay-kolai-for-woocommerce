@@ -86,8 +86,8 @@ abstract class Kolai_Route_Base {
             ));
         } elseif (Kolai_Logger::is_enabled()) {
             // Fallback when handlers don't pass the request — still group logs.
-            $route = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '';
-            $method = isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '';
+            $route  = isset($_SERVER['REQUEST_URI']) ? sanitize_url(wp_unslash($_SERVER['REQUEST_URI'])) : '';
+            $method = isset($_SERVER['REQUEST_METHOD']) ? sanitize_key(wp_unslash($_SERVER['REQUEST_METHOD'])) : '';
             Kolai_Logger::start_request($method, $route);
         }
 
@@ -264,8 +264,7 @@ abstract class Kolai_Route_Base {
     }
 
     /**
-     * Last-resort log to WooCommerce's structured logger (falls back to the PHP
-     * error log only when WooCommerce is unavailable).
+     * Last-resort log to WooCommerce's structured logger.
      *
      * @param string $message
      * @param string $level
@@ -274,9 +273,7 @@ abstract class Kolai_Route_Base {
     private static function fallback_log($message, $level = 'error') {
         if (function_exists('wc_get_logger')) {
             wc_get_logger()->log($level, $message, array('source' => 'kolai'));
-            return;
         }
-        error_log('[Kolai] ' . $message); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
     }
 
     /**

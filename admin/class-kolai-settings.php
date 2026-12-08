@@ -523,6 +523,11 @@ class Kolai_Settings {
      * @return string
      */
     public function sanitize_secret_key($value) {
+        // Explicit "clear" checkbox; the Settings API verified the options nonce
+        // before this callback runs.
+        if (isset($_POST['kolai_clear_secret_key'])) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+            return '';
+        }
         $value = sanitize_text_field((string) $value);
         if ($value === '') {
             return (string) get_option('kolai_secret_key', '');
@@ -538,6 +543,11 @@ class Kolai_Settings {
      * @return string
      */
     public function sanitize_iyzico_secret_key($value) {
+        // Explicit "clear" checkbox; the Settings API verified the options nonce
+        // before this callback runs.
+        if (isset($_POST['kolai_clear_iyzico_secret_key'])) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+            return '';
+        }
         $value = sanitize_text_field((string) $value);
         if ($value === '') {
             return (string) get_option('kolai_iyzico_secret_key', '');
@@ -595,6 +605,12 @@ class Kolai_Settings {
                 : esc_html__('iyzico Secret Key\'inizi buraya girin.', 'kolai');
             ?>
         </p>
+        <?php if ($has_secret) : ?>
+            <label class="kolai-clear-secret">
+                <input type="checkbox" name="kolai_clear_iyzico_secret_key" value="1" />
+                <?php esc_html_e('Kayitli iyzico Secret Key\'i sil', 'kolai'); ?>
+            </label>
+        <?php endif; ?>
         <?php
     }
 
@@ -781,6 +797,12 @@ class Kolai_Settings {
                 : esc_html__('Kolai Secret Key\'inizi buraya girin.', 'kolai');
             ?>
         </p>
+        <?php if ($has_secret) : ?>
+            <label class="kolai-clear-secret">
+                <input type="checkbox" name="kolai_clear_secret_key" value="1" />
+                <?php esc_html_e('Kayitli Kolai Secret Key\'i sil', 'kolai'); ?>
+            </label>
+        <?php endif; ?>
         <?php
     }
 

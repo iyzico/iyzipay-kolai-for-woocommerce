@@ -36,6 +36,8 @@ WP Admin → **Kolai → Ayarlar → iyzico Iade / Iptal Ayarlari**:
   Kalem bazli kumulatif iade `kolai_refunded_transactions` meta'sinda takip edilir.
 - Iyzico cagrisi basarisiz olursa `process_refund` bir `WP_Error` doner; WooCommerce iadeyi geri alir
   ve hatayi yoneticiye gosterir. Her adim icin siparise not eklenir.
+- Iade ve iptal islemleri ayni siparis bazli MySQL kilidini (`kolai_payment_lock_{orderId}`) kullanir; ayni siparis icin bir iade ile bir iptal ayni anda calisamaz. Kilit DB baglantisina aittir, baglanti kapaninca kendiliginden birakilir. Ikinci istek tekrar denenebilir bir hata alir.
+- Uzak tarafta kismen basarili olan bir iadenin yerel WooCommerce kaydi istek bittikten sonra Action Scheduler (yoksa WP-Cron) ile olusturulur. Gecici hatalarda artan aralikla en fazla 5 kez denenir; hepsi basarisiz olursa siparise manuel kontrol notu eklenir.
 
 > **Onemli:** Yalnizca gateway uzerinden ("Iade et" butonu) yapilan iadeler iyzico'ya gider.
 > "Manuel iade" secenegi yalnizca WooCommerce kaydi olusturur, iyzico'ya **iletilmez**.

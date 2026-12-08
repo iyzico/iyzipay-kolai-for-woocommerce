@@ -202,7 +202,7 @@ $right_of_withdrawal_period = get_option('kolai_right_of_withdrawal_period', '')
                     aria-controls="kolai-placeholders-list">
                 <?php esc_html_e('Yer Tutuculari Goster/Gizle', 'kolai'); ?>
             </button>
-            <div id="kolai-placeholders-list" class="kolai-toggle-target" hidden style="margin-top:10px;">
+            <div id="kolai-placeholders-list" class="kolai-toggle-target kolai-placeholders-list" hidden>
                 <table class="widefat fixed striped">
                     <thead>
                         <tr>

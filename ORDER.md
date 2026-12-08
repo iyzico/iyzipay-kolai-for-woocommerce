@@ -31,6 +31,7 @@ GET /wp-json/kolai/v1/order-types
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -99,6 +100,18 @@ Not: `discountAmount` opsiyoneldir. Gonderildiginde `0.00` dan buyuk olmalidir.
 
 Not: `productId` bir [Product Bundles for WooCommerce](https://woocommerce.com/products/product-bundles/) urunu (`productType: "bundle"`) ise, paket icindeki urunler (orn. bedelsiz hediye urunler) magazadaki sepetle ayni sekilde, varsayilan paket ayari ve fiyatlariyla siparise ayri satirlar olarak otomatik eklenir. Caller'in bu urunleri `products` icinde ayrica gondermesi **gerekmez**. Paket eklenemezse (orn. icerdeki bir urunun stogu yoksa) siparis eksik olusturulmaz; `400` + `2004` (Invalid product list) doner.
 
+Not: `productId` bir [Composite Products](https://woocommerce.com/products/composite-products/) urunu (`productType: "composite"`, orn. hazir PC sistemi) ise, bilesenler magazadaki sepetle ayni sekilde siparise ayri satirlar olarak eklenir; bilesenlerin stogu da dusulur. Caller bilesenleri `products` icinde ayrica gondermemelidir.
+- `configuration` gonderilmezse **varsayilan** bilesenler kullanilir. Siparis toplami urun endpoint'inin `price` degeriyle aynidir.
+- Farkli bir secenek icin satira `configuration` eklenir: anahtar bilesen ID'si, deger secilen urun ID'si (urun yanitindaki `components[].id` ve `components[].options[].id`). Gonderilmeyen bilesenler varsayilanda kalir. Opsiyonel bir bileseni bos birakmak icin deger `0` gonderilir.
+
+```json
+"products": [
+  { "productId": 944734, "quantity": 1, "configuration": { "1567689123": 121802 } }
+]
+```
+
+- Bilinmeyen bilesen ID'si, bilesene ait olmayan bir urun, zorunlu bilesenin bos birakilmasi veya composite olmayan bir urunde `configuration` gonderilmesi `400` + `2004` (Invalid product list) doner. Secilen bilesenlerden biri stokta yoksa `409` + `4002` (Insufficient stock) doner. Composite eklenemezse siparis eksik (yalnizca taban fiyatla) olusturulmaz; `400` + `2004` doner.
+
 Not: Adres alanlari (hem `billingAddress` hem `shippingAddress` icin ayni):
 - `countryId`: ulke kodu (`TR`). Zorunlu.
 - `cityId`: **il** plaka kodu; WooCommerce `state` alanina yazilir (`06` -> `TR06`). Zorunlu. Tek haneli plakalar da kabul edilir (`6` -> `TR06`).
@@ -146,6 +159,7 @@ Not: `billingAddress` icinde opsiyonel fatura alanlari:
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -171,6 +185,7 @@ Not: `orderExpireAt`, WooCommerce **Hold stock (for unpaid orders)** ayarindaki 
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": "4002",
   "errorMessage": "Insufficient stock quantity",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -186,6 +201,7 @@ Not: `orderExpireAt`, WooCommerce **Hold stock (for unpaid orders)** ayarindaki 
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": "4001",
   "errorMessage": "Invalid shipment option",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -201,6 +217,7 @@ Not: `orderExpireAt`, WooCommerce **Hold stock (for unpaid orders)** ayarindaki 
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": "4003",
   "errorMessage": "Discount exceeds order total",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -228,6 +245,7 @@ GET /wp-json/kolai/v1/orders/{orderId}
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -255,6 +273,7 @@ Not: `orderExpireAt` hesaplamasi siparisin olusturulma zamanina (`dateCreated`) 
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": "1001",
   "errorMessage": "Order not found",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -270,6 +289,7 @@ Mevcut bir siparisin durumunu guncellemek icin kullanilir.
 
 - Yalnizca Kolai ile olusturulmus (`paymentMethod: "kolai-app"`) siparisler guncellenebilir. Magazanin diger odeme yontemleriyle verilmis siparisler icin `404` + `1002` (`Order not found`) doner.
 - `orderId` yalnizca URL yolundan okunur; sorgu dizesindeki (`?orderId=`) veya body'deki bir deger dikkate alinmaz.
+- Odenmis bir duruma (`processing`, `completed`) gecis her zaman WooCommerce `payment_complete()` uzerinden yapilir (odeme tarihi, stok dusumu). `paymentId` opsiyoneldir: istekte gonderilirse ya da siparise daha once kaydedilmisse islem no olarak yazilir; hicbiri yoksa siparis yine odendi olarak isaretlenir, islem no bos kalir.
 - Ayni siparis icin gelen guncellemeler sirayla islenir. Bir guncelleme 10 saniye icinde bitmezse sonraki istek `503` + `1003` (`Order is being updated, please retry`) ile reddedilir; istek tekrar denenebilir.
 
 ### Request
@@ -323,6 +343,7 @@ Not: Odeme alanlari opsiyoneldir ve `orderStatus` ile birlikte gonderilebilir.
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",
@@ -348,6 +369,7 @@ Not: Odeme alanlari opsiyoneldir ve `orderStatus` ile birlikte gonderilebilir.
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": "4000",
   "errorMessage": "Invalid orderStatus: foo",
+  "kolaiVersion": "1.8.11",
   "woocommerceVersion": "10.4.3",
   "wordpressVersion": "6.9.1",
   "phpVersion": "8.2.4",

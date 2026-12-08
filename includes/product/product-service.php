@@ -117,8 +117,12 @@ class Kolai_Product_Service {
         $per_page = max(1, min(self::MAX_PER_PAGE, (int) $args['per_page']));
         $ids      = is_array($args['ids']) ? array_values(array_filter(array_map('intval', $args['ids']))) : array();
 
-        // Bound an explicit ID list so it cannot bypass the per_page cap.
-        if (count($ids) > self::MAX_IDS) {
+        // Bound an explicit ID list so it cannot bypass the per_page cap. The
+        // truncation is reported in pagination (requestedIds/idsTruncated) so
+        // the caller can tell an oversized request from missing products.
+        $requested_ids      = count($ids);
+        $ids_were_truncated = $requested_ids > self::MAX_IDS;
+        if ($ids_were_truncated) {
             Kolai_Logger::warning('product', 'ids parameter exceeded cap; truncating', array(
                 'requested' => count($ids),
                 'cap'       => self::MAX_IDS,
@@ -184,6 +188,8 @@ class Kolai_Product_Service {
                     'perPage'    => $per_page,
                     'total'      => $total,
                     'totalPages' => $total_pages,
+                    'requestedIds' => $requested_ids,
+                    'idsTruncated' => $ids_were_truncated,
                 ),
             );
         }
@@ -223,6 +229,8 @@ class Kolai_Product_Service {
                 'perPage'    => $per_page,
                 'total'      => $total,
                 'totalPages' => $total_pages,
+                'requestedIds' => $requested_ids,
+                'idsTruncated' => $ids_were_truncated,
             ),
         );
     }
@@ -504,6 +512,10 @@ class Kolai_Product_Service {
             $data['bundled_items'] = $this->get_bundled_items($product);
         }
 
+        if (Kolai_Composite::is_composite($product)) {
+            $data['components'] = $this->get_composite_components($product);
+        }
+
         return $data;
     }
 
@@ -529,6 +541,10 @@ class Kolai_Product_Service {
      * @return array{included_tax:bool, price:float, sale_price:float|null, tax_price:float, tax_percentage:float}
      */
     private function calculate_tax_fields($product, $price, $sale_price) {
+        if (Kolai_Composite::is_composite($product)) {
+            return $this->calculate_composite_fields($product);
+        }
+
         if ($product->is_type('bundle') && method_exists($product, 'get_bundle_price_including_tax')) {
             return $this->calculate_bundle_tax_fields($product);
         }
@@ -608,6 +624,70 @@ class Kolai_Product_Service {
             'tax_price'      => $tax_price,
             'tax_percentage' => $tax_percentage,
         );
+    }
+
+    /**
+     * Price, tax and stock fields for a Composite Products product.
+     *
+     * get_price() on a composite is only its base price (often 0 when every
+     * component is priced individually), so reporting it advertised the PC
+     * systems at 0 TL. Report the DEFAULT configuration instead, the same one
+     * POST /orders adds when the caller sends no `configuration`, so the feed
+     * price equals the order lines' total. `in_stock` also covers the default
+     * components: an order for it would otherwise fail on a missing part.
+     *
+     * When the configuration cannot be resolved (Composite Products API
+     * missing, required component without a usable default) the product is
+     * reported out of stock rather than at a wrong price.
+     *
+     * @param WC_Product $product Composite product.
+     * @return array{included_tax:bool, price:float, sale_price:float|null, tax_price:float, tax_percentage:float, in_stock:bool}
+     */
+    private function calculate_composite_fields($product) {
+        try {
+            $lines = Kolai_Composite::resolve_configuration($product);
+        } catch (Kolai_Exception $e) {
+            Kolai_Logger::warning('product', 'Composite default configuration unavailable; reported out of stock', array(
+                'product_id' => $product->get_id(),
+                'reason'     => $e->getMessage(),
+            ));
+            return array(
+                'included_tax'   => false,
+                'price'          => 0.0,
+                'sale_price'     => null,
+                'tax_price'      => 0.0,
+                'tax_percentage' => 0.0,
+                'in_stock'       => false,
+            );
+        }
+
+        $fields = Kolai_Composite::price_fields($product, $lines);
+        unset($fields['price_excl']);
+        $fields['in_stock'] = Kolai_Composite::is_in_stock($product, $lines);
+
+        return $fields;
+    }
+
+    /**
+     * Components of a Composite Products product with their options, for the
+     * detail endpoints. Empty when the default configuration cannot be resolved
+     * (the product is then reported out of stock, see calculate_composite_fields()).
+     *
+     * @param WC_Product $product Composite product.
+     * @return array<int,array<string,mixed>>
+     */
+    private function get_composite_components($product) {
+        try {
+            $lines = Kolai_Composite::resolve_configuration($product);
+        } catch (Kolai_Exception $e) {
+            return array();
+        }
+
+        // A closure keeps get_product_image() private while letting the helper use it.
+        $service = $this;
+        return Kolai_Composite::describe_components($product, $lines, function ($child) use ($service) {
+            return $service->get_product_image($child);
+        });
     }
 
     /**

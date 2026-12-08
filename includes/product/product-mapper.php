@@ -152,6 +152,13 @@ class Kolai_Product_Mapper {
         if (isset($product_data['bundled_items']) && is_array($product_data['bundled_items'])) {
             $mapped['bundledItems'] = self::map_bundled_items($product_data['bundled_items']);
         }
+
+        // Components of a Composite Products product. `price` above is the
+        // default configuration; each option's priceDelta is what choosing it
+        // (via POST /orders `configuration`) adds to or removes from that price.
+        if (isset($product_data['components']) && is_array($product_data['components'])) {
+            $mapped['components'] = self::map_components($product_data['components']);
+        }
         
         return $mapped;
     }
@@ -189,6 +196,54 @@ class Kolai_Product_Mapper {
         return $mapped_items;
     }
     
+    /**
+     * Map composite components to camelCase format.
+     *
+     * @param array $components Array of component data
+     * @return array Array of mapped components
+     */
+    private static function map_components($components) {
+        $mapped_components = array();
+
+        foreach ($components as $component) {
+            if (!is_array($component)) {
+                continue;
+            }
+
+            $options = array();
+            foreach ((array) ($component['options'] ?? array()) as $option) {
+                $mapped_option = array(
+                    'id'         => (string) $option['id'],
+                    'title'      => $option['name'],
+                    'price'      => (string) number_format(floatval($option['price']), 2, '.', ''),
+                    'priceDelta' => (string) number_format(floatval($option['price_delta']), 2, '.', ''),
+                    'inStock'    => (bool) $option['in_stock'],
+                    'isDefault'  => (bool) $option['is_default'],
+                );
+                if (!empty($option['sku'])) $mapped_option['sku'] = $option['sku'];
+                if (isset($option['image']['url'])) $mapped_option['imageLink'] = $option['image']['url'];
+                $options[] = $mapped_option;
+            }
+
+            $mapped = array(
+                'id'                 => (string) $component['id'],
+                'title'              => $component['title'],
+                'optional'           => (bool) $component['optional'],
+                'quantity'           => (int) $component['quantity'],
+                'pricedIndividually' => (bool) $component['priced_individually'],
+                'defaultOptionId'    => $component['default_option_id'] ? (string) $component['default_option_id'] : null,
+                'options'            => $options,
+            );
+            if (!empty($component['options_truncated'])) {
+                $mapped['optionsTruncated'] = true;
+            }
+
+            $mapped_components[] = $mapped;
+        }
+
+        return $mapped_components;
+    }
+
     /**
      * Map variations array to camelCase format
      *

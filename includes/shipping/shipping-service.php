@@ -127,7 +127,9 @@ class Kolai_Shipping_Service {
                 throw new Kolai_Invalid_Product_List_Exception('Product IDs must be numeric');
             }
             if ($quantity < 1) {
-                $quantity = 1;
+                // Legacy numeric entries keep their default of 1; an explicit
+                // zero/negative quantity is a caller error, not "one unit".
+                throw new Kolai_Invalid_Product_List_Exception('quantity must be at least 1');
             }
 
             $lines[] = array(
@@ -165,6 +167,10 @@ class Kolai_Shipping_Service {
             $product = wc_get_product($lookup_id);
             if (!$product) {
                 throw new Kolai_Product_Not_Found_Exception();
+            }
+            if ($line['variation_id'] > 0
+                && (!$product->is_type('variation') || (int) $product->get_parent_id() !== (int) $line['product_id'])) {
+                throw new Kolai_Invalid_Product_List_Exception('variationId does not belong to productId');
             }
 
             if (!$product->needs_shipping()) {

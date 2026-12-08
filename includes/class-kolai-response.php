@@ -32,6 +32,8 @@ class Kolai_Response {
             'systemTime' => current_time('c'),
             'errorCode' => $error_code,
             'errorMessage' => $error_message,
+            // Version of this plugin, so every response shows which build answered.
+            'kolaiVersion' => defined('KOLAI_VERSION') ? KOLAI_VERSION : null,
             'woocommerceVersion' => self::get_woocommerce_version(),
             'wordpressVersion' => get_bloginfo('version'),
             'phpVersion' => PHP_VERSION,

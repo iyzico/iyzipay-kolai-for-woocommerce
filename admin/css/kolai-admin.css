@@ -19,6 +19,15 @@
     max-width: 400px;
 }
 
+.kolai-clear-secret {
+    display: block;
+    margin-block-start: 8px;
+}
+
+.kolai-placeholders-list {
+    margin-block-start: 10px;
+}
+
 /* ===== Logs page ===== */
 .kolai-logs-wrap .kolai-logs-count {
     font-size: 14px;
@@ -51,11 +60,31 @@
 
 /* Horizontal scroll wrapper so the 7-column log table never overflows on
    narrow / mobile viewports. */
-.kolai-logs-table {
-    margin-top: 0;
-    display: block;
+.kolai-logs-table-wrap {
     overflow-x: auto;
     max-width: 100%;
+}
+
+.kolai-logs-table {
+    margin-top: 0;
+    min-width: 880px;
+}
+
+.kolai-log-col-time {
+    width: 160px;
+}
+
+.kolai-log-col-level,
+.kolai-log-col-duration {
+    width: 80px;
+}
+
+.kolai-log-col-context {
+    width: 100px;
+}
+
+.kolai-log-col-method {
+    width: 60px;
 }
 
 .kolai-logs-table td,
@@ -146,6 +175,13 @@
     gap: 12px;
     margin-top: 12px;
     flex-wrap: wrap;
+}
+
+.kolai-logs-toolbar .button,
+.kolai-logs-toolbar select,
+.kolai-logs-toolbar input[type="search"],
+.kolai-logs-pagination .button {
+    min-height: 44px;
 }
 
 /* Visible keyboard focus for custom interactive elements. */
