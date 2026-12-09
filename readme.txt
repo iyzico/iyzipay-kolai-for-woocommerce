@@ -4,7 +4,7 @@ Tags: woocommerce, iyzico, refund, rest-api, payment
 Requires at least: 5.0
 Tested up to: 6.9
 Requires PHP: 7.2
-Stable tag: 1.8.11
+Stable tag: 1.8.12
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 WC requires at least: 5.0
@@ -75,6 +75,9 @@ iyzico is a third-party service. Its use is subject to iyzico's terms and privac
 * Privacy policy: https://www.iyzico.com/en/privacy-policy
 
 == Changelog ==
+
+= 1.8.12 =
+* Composite Products: the product price is now computed line by line, the way WooCommerce totals the order (each component's net total rounded, then its tax). Before, the rounded sum of unrounded component prices could be one cent above the order and the storefront cart (e.g. 48,499.00 reported, 48,498.99 ordered), and the difference was recorded on the order as a 0.01 "Vade Farki" fee.
 
 = 1.8.11 =
 * Composite Products: composite products (e.g. pre-built PC systems) were reported at their base price, often `0.00`, and ordered as a single 0 TL line without their components. `price` and the tax fields now describe the default configuration (base price + each component's default option), and `inStock` is `false` when a default component is out of stock. Detail responses list each component and its options in `components`, with the price difference of every option.
@@ -170,6 +173,9 @@ Security & reliability hardening pass (post-review remediation).
 * Previous stable release.
 
 == Upgrade Notice ==
+
+= 1.8.12 =
+Composite product prices now match the order and the storefront cart to the cent.
 
 = 1.8.11 =
 Composite products are now priced and ordered with their components. Adds the kolai_auth_nonces table and a full-text index on the logs table (created automatically on update).

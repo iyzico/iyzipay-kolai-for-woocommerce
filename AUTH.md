@@ -82,7 +82,7 @@ Kimlik dogrulama basarisiz oldugunda, API standart Kolai yanit zarfi ile HTTP 40
   "systemTime": "2026-03-25T12:00:00+00:00",
   "errorCode": "1005",
   "errorMessage": "Unauthorized",
-  "kolaiVersion": "1.8.11",
+  "kolaiVersion": "1.8.12",
   "woocommerceVersion": "9.x.x",
   "wordpressVersion": "6.x",
   "phpVersion": "8.x.x",

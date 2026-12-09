@@ -18,7 +18,7 @@ Tum endpoint'ler asagidaki formatta doner:
   "systemTime": "2026-02-04T10:15:30+00:00",
   "errorCode": null,
   "errorMessage": null,
-  "kolaiVersion": "1.8.11",
+  "kolaiVersion": "1.8.12",
   "woocommerceVersion": "9.1.0",
   "wordpressVersion": "6.5.3",
   "phpVersion": "8.1.20",
