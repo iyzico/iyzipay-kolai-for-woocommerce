@@ -140,26 +140,40 @@ class Kolai_Composite {
      * @return array{included_tax:bool, price:float, sale_price:float|null, tax_price:float, tax_percentage:float, price_excl:float}
      */
     public static function price_fields($product, $lines) {
-        $base      = self::base_price($product);
-        $incl      = $base > 0 ? (float) wc_get_price_including_tax($product, array('price' => $base)) : 0.0;
-        $excl      = $base > 0 ? (float) wc_get_price_excluding_tax($product, array('price' => $base)) : 0.0;
-        $on_sale   = $product->is_on_sale();
+        // Priced line by line, the way WooCommerce totals the order these lines
+        // become: each line's net total is rounded, then its tax is computed on
+        // that rounded net and rounded. Summing unrounded gross prices and
+        // rounding once (as before) can drift a cent from the order and the
+        // storefront cart (seen on a live site: 48,499.00 advertised, 48,498.99
+        // ordered and charged by the store).
+        $excl    = 0.0;
+        $tax     = 0.0;
+        $on_sale = $product->is_on_sale();
 
-        foreach ($lines as $line) {
-            if (!$line['product'] || !$line['priced_individually']) {
+        $base = self::base_price($product);
+        if ($base > 0) {
+            $line  = self::price_line($product, (float) wc_get_price_excluding_tax($product, array('price' => $base)), 1);
+            $excl += $line['excl'];
+            $tax  += $line['tax'];
+        }
+
+        foreach ($lines as $line_data) {
+            if (!$line_data['product'] || !$line_data['priced_individually']) {
                 continue;
             }
-            $unit = self::option_unit_price($line['component'], $line['product']);
-            $incl += $line['quantity'] * (float) wc_get_price_including_tax($line['product'], array('price' => $unit));
-            $excl += $line['quantity'] * (float) wc_get_price_excluding_tax($line['product'], array('price' => $unit));
-            if ($line['product']->is_on_sale()) {
+            $child     = $line_data['product'];
+            $unit_excl = (float) wc_get_price_excluding_tax($child, array('price' => self::option_unit_price($line_data['component'], $child)));
+            $line      = self::price_line($child, $unit_excl, $line_data['quantity']);
+            $excl     += $line['excl'];
+            $tax      += $line['tax'];
+            if ($child->is_on_sale()) {
                 $on_sale = true;
             }
         }
 
-        $incl      = round($incl, 2);
         $excl      = round($excl, 2);
-        $tax_price = round($incl - $excl, 2);
+        $tax_price = round($tax, 2);
+        $incl      = round($excl + $tax_price, 2);
 
         return array(
             'included_tax'   => $tax_price > 0,
@@ -169,6 +183,26 @@ class Kolai_Composite {
             'tax_percentage' => $excl > 0 ? round(($tax_price / $excl) * 100, 2) : 0.0,
             'price_excl'     => $excl,
         );
+    }
+
+    /**
+     * One order line as WooCommerce totals it: net total rounded to the store's
+     * decimals, tax computed on that net with the base tax rates and rounded.
+     *
+     * @param WC_Product $product   Product of the line (for its tax class).
+     * @param float      $unit_excl Unrounded net unit price.
+     * @param int        $quantity
+     * @return array{excl: float, tax: float}
+     */
+    private static function price_line($product, $unit_excl, $quantity) {
+        $decimals = function_exists('wc_get_price_decimals') ? wc_get_price_decimals() : 2;
+        $excl     = round($unit_excl * $quantity, $decimals);
+        $tax      = 0.0;
+        if ($excl > 0 && wc_tax_enabled() && $product->is_taxable()) {
+            $rates = WC_Tax::get_base_tax_rates($product->get_tax_class());
+            $tax   = round(array_sum(WC_Tax::calc_tax($excl, $rates, false)), $decimals);
+        }
+        return array('excl' => $excl, 'tax' => $tax);
     }
 
     /**
